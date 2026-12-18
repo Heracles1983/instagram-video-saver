@@ -32,7 +32,8 @@ export async function GET(request: Request) {
     const video = result.videos.find((item) => item.index === index);
     if (!video) throw new InstagramResolveError("not_found", "没有找到这个视频", 404);
     const upstream = await mediaResponse(video.url, request.headers.get("range"));
-    if (!upstream?.ok || !upstream.body) throw new InstagramResolveError("download_failed", "下载地址已失效，请返回重新解析", 502);
+    if (upstream && [401,403,429].includes(upstream.status)) throw new InstagramResolveError("access_restricted", "媒体服务器限制访问", upstream.status);
+    if (!upstream?.ok || !upstream.body || !/^video\/mp4\b/i.test(upstream.headers.get("content-type") ?? "")) throw new InstagramResolveError("download_failed", "下载地址已失效，请返回重新解析", 502);
     const headers = new Headers({
       "Cache-Control": "private, no-store",
       "Content-Disposition": `attachment; filename="${video.filename.replace(/[^A-Za-z0-9._-]/g, "_")}"`,

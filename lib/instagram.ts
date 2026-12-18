@@ -8,15 +8,6 @@ const browserHeaders = {
   "Accept-Language": "en-US,en;q=0.9",
   "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1",
 };
-const mobileHeaders = {
-  Accept: "*/*",
-  "Accept-Language": "en-US",
-  "User-Agent": "Instagram 320.0.0.42.101 Android (34/14; 420dpi; 1080x2400; Google; Pixel 8; shiba; en_US)",
-  "X-IG-App-ID": "567067343352427",
-  "X-IG-App-Locale": "en_US",
-  "X-IG-Device-Locale": "en_US",
-};
-
 export type InstagramVideo = {
   index: number;
   url: string;
@@ -108,6 +99,7 @@ async function expandShare(input: URL) {
       headers: { "User-Agent": "curl/8.7.1", Accept: "text/html,*/*" },
       redirect: "manual",
     });
+    if ([401,403,429].includes(response.status)) throw new InstagramResolveError("access_restricted", "Instagram 限制访问", response.status);
     if (response.status >= 300 && response.status < 400) {
       const location = response.headers.get("location");
       if (!location) break;
@@ -130,33 +122,10 @@ export async function parseInstagramInput(input: string) {
   let shortcode = codeFromUrl(url);
   if (!shortcode && url.pathname.split("/").filter(Boolean)[0] === "share") {
     try { url = await expandShare(url); shortcode = codeFromUrl(url); }
-    catch { throw new InstagramResolveError("share_failed", "分享链接暂时无法展开，请在 Instagram 里重新复制"); }
+    catch (error) { if (error instanceof InstagramResolveError) throw error; throw new InstagramResolveError("share_failed", "分享链接暂时无法展开，请在 Instagram 里重新复制"); }
   }
   if (!shortcode) throw new InstagramResolveError("unsupported", "当前支持公开 Reel、视频帖子和视频轮播链接");
   return { shortcode, canonicalUrl: `https://www.instagram.com/p/${shortcode}/` };
-}
-
-function shortcodeId(shortcode: string) {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-  let value = 0n;
-  for (const char of shortcode) {
-    const digit = alphabet.indexOf(char);
-    if (digit < 0) return null;
-    value = value * 64n + BigInt(digit);
-  }
-  return value.toString();
-}
-
-async function mediaId(shortcode: string) {
-  const endpoint = new URL("https://i.instagram.com/api/v1/oembed/");
-  endpoint.searchParams.set("url", `https://www.instagram.com/p/${shortcode}/`);
-  try {
-    const response = await timedFetch(endpoint, { headers: mobileHeaders });
-    const body = await response.text();
-    const match = body.match(/"media_id"\s*:\s*"?(\d+(?:_\d+)?)"?/);
-    if (response.ok && match?.[1]) return match[1];
-  } catch {}
-  return shortcodeId(shortcode);
 }
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -169,7 +138,7 @@ function allowedMedia(raw: string | null) {
   if (!raw) return false;
   try {
     const host = new URL(raw);
-    return host.protocol === "https:" && (
+    return host.protocol === "https:" && !host.username && !host.password && !host.port && (
       host.hostname === "cdninstagram.com" || host.hostname.endsWith(".cdninstagram.com") ||
       host.hostname === "fbcdn.net" || host.hostname.endsWith(".fbcdn.net")
     );
@@ -237,28 +206,15 @@ function findContainer(root: unknown, shortcode: string) {
     seen += 1;
     if (Array.isArray(current)) { queue.push(...current.slice(0, 500)); continue; }
     if (!record(current)) continue;
-    const found = videos(current, shortcode);
+    const owner = record(current.owner) ? current.owner : record(current.user) ? current.user : null;
+    if (current.is_private === true || owner?.is_private === true) continue;
+    const found = (current.shortcode === shortcode || current.code === shortcode) ? videos(current, shortcode) : [];
     if (found.length) return { videos: found, ...details(current) };
     Object.values(current).forEach((value) => {
       if (value && typeof value === "object") queue.push(value);
     });
   }
   return null;
-}
-
-async function mobileMedia(shortcode: string) {
-  const id = await mediaId(shortcode);
-  if (!id) return null;
-  try {
-    const response = await timedFetch(`https://i.instagram.com/api/v1/media/${encodeURIComponent(id)}/info/`, { headers: mobileHeaders });
-    if (!response.ok) return null;
-    const data = await response.json() as unknown;
-    if (!record(data) || !Array.isArray(data.items)) return null;
-    const item = data.items.find(record);
-    if (!item) return null;
-    const found = videos(item, shortcode);
-    return found.length ? { videos: found, ...details(item) } : null;
-  } catch { return null; }
 }
 
 function contextJson(html: string) {
@@ -273,34 +229,42 @@ function contextJson(html: string) {
 }
 
 async function embedMedia(shortcode: string) {
-  for (const url of [
-    `https://www.instagram.com/p/${shortcode}/embed/captioned/`,
-    `https://www.instagram.com/p/${shortcode}/`,
-  ]) {
+  const url = `https://www.instagram.com/p/${shortcode}/embed/captioned/`;
+  let response: Response;
+  try { response = await timedFetch(url, { headers: { Accept: "text/html" }, redirect: "manual" }); }
+  catch { throw new InstagramResolveError("upstream_failed", "Instagram 连接失败，请稍后重试", 502); }
+  if ([401,403,429].includes(response.status)) {
+    throw new InstagramResolveError("access_restricted", "Instagram 限制访问，已停止解析", response.status);
+  }
+  if (response.status >= 500) throw new InstagramResolveError("upstream_failed", "Instagram 服务暂时不可用", 502);
+  if (!response.ok) return null;
+  const html = await response.text();
+  const pageUrl = canonical(html);
+  if (pageUrl) {
     try {
-      const response = await timedFetch(url, { headers: browserHeaders, redirect: "follow" });
-      if (!response.ok) continue;
-      const html = await response.text();
-      const context = contextJson(html);
-      const found = context && findContainer(context, shortcode);
-      if (found) return found;
-      const urlValue = meta(html, "og:video:secure_url") ?? meta(html, "og:video");
-      if (allowedMedia(urlValue)) {
-        const image = meta(html, "og:image");
-        return {
-          videos: [{ index: 0, url: urlValue as string, thumbnailUrl: allowedMedia(image) ? image : null, width: null, height: null, filename: `instagram_${shortcode}.mp4` }],
-          author: null,
-          caption: meta(html, "og:description"),
-        };
-      }
-    } catch {}
+      const actual = assertIgUrl(pageUrl);
+      const actualCode = codeFromUrl(actual);
+      if (actual.pathname.includes("accounts/login") || (actualCode && actualCode !== shortcode)) return null;
+    } catch { return null; }
+  }
+  const context = contextJson(html);
+  const found = context && findContainer(context, shortcode);
+  if (found) return found;
+  const urlValue = meta(html, "og:video:secure_url") ?? meta(html, "og:video");
+  if (allowedMedia(urlValue) && pageUrl && codeFromUrl(assertIgUrl(pageUrl)) === shortcode) {
+    const image = meta(html, "og:image");
+    return {
+      videos: [{ index: 0, url: urlValue as string, thumbnailUrl: allowedMedia(image) ? image : null, width: null, height: null, filename: `instagram_${shortcode}.mp4` }],
+      author: null,
+      caption: meta(html, "og:description"),
+    };
   }
   return null;
 }
 
 export async function resolveInstagramShortcode(shortcode: string): Promise<InstagramResult> {
   if (!CODE.test(shortcode)) throw new InstagramResolveError("invalid_shortcode", "这个 Instagram 链接格式不正确");
-  const resolved = await mobileMedia(shortcode) ?? await embedMedia(shortcode);
+  const resolved = await embedMedia(shortcode);
   if (!resolved?.videos.length) {
     throw new InstagramResolveError("unavailable", "没有找到可下载的视频。它可能是私密、已删除、仅限登录查看，或 Instagram 暂时限制了解析。", 422);
   }
@@ -323,3 +287,4 @@ export const downloadHeaders = {
   Referer: "https://www.instagram.com/",
   "User-Agent": browserHeaders["User-Agent"],
 };
+

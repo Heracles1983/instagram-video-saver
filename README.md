@@ -1,69 +1,52 @@
-# INS 视频保存器
+# HERACLES INS DOWNLOADER V2.0
 
-一个面向公开 Instagram 内容的开源视频保存工具。粘贴 Reel、视频帖子或轮播帖子链接，即可预览并下载其中的 MP4 视频。
+面向本人创作、已获授权或明确允许下载的公开 Instagram 视频。保留原单链接界面，在首页进入 V2.0 批量工具。
 
-## 功能
+## V2.0
 
-- 支持公开 Reels、视频帖子及轮播中的多个视频
-- 自动展开 Instagram 分享链接
-- 视频预览、分辨率提示与 MP4 下载
-- 不要求 Instagram 账号或密码
-- 不建立下载记录或视频库
-- 对输入地址与上游媒体地址做域名校验
+- 粘贴最多 30 条 Instagram 作品链接（支持分享文字）；按作品 shortcode、视频 index 双重去重。
+- 逐条解析，支持公开 Reels、视频帖子及轮播视频；只在公开嵌入页可正常访问时解析，不登录、不伪装客户端、不绕过权限限制。
+- 作者关键词、原始链接类型筛选，预览及逐项勾选。Reels 筛选依据输入路径，不是自动识别帖子内容；作者字段缺失时不能匹配作者。
+- 暂时性网络或服务端故障自动重试最多 2 次。401/403/429 立即停止队列，不重试访问限制；失败详情可见。
+- 单个 MP4 下载和选择后 ZIP 打包，ZIP 含下载失败清单，视频不再编码。内存上限 100 MiB/批，较大视频建议使用原单链接版。
+- iPhone/iPad：准备文件后再点系统分享/存储文件，或下载到“文件”；MP4 可在支持的系统菜单中存储到照片，ZIP 只能保存/解压到文件。Safari 分享→添加到主屏幕。离线仅缓存应用界面，解析/下载仍需要联网。
+- 不输入账号密码、不提交浏览器 Cookie，不保存视频或链接历史；后端域名设置仅在本机存储。
+- 不提供任意博主主页抓取；请先收集自己有权下载的具体作品链接。公开作品不等于可以自由下载。
 
-## 使用限制
+## 部署（推荐现有全栈 Worker）
 
-- 仅支持公开内容，不支持私密账号、限时动态和直播
-- Instagram 的接口或页面结构变更后，解析逻辑可能需要更新
-- 请只下载本人创作、已获授权或允许保存的内容，并遵守适用法律与平台条款
-- 本项目与 Instagram 或 Meta Platforms, Inc. 无隶属或合作关系
-
-## 技术栈
-
-- React 19 + TypeScript
-- [vinext](https://github.com/cloudflare/vinext)
-- Cloudflare Workers / Vite
-- Tailwind CSS + shadcn/ui
-
-## 本地运行
-
-需要 Node.js `>=22.13.0`，以及提供 `bash`、GNU `timeout` 和 `flock` 的 Linux 环境。
+原项目基于 React 19、Vinext、Cloudflare Workers。批量页位于 `public/batch/index.html`，复用 `/api/resolve` 与 `/api/download` 两个服务端接口。
 
 ```bash
 npm ci
 npm run dev
-```
-
-默认开发服务由 Vite/Vinext 启动。生产构建：
-
-```bash
 npm run build
-npm run start
+npm run deploy
 ```
 
-运行测试：
+Worker 部署需要该账户的授权，可能受免费额度、上游访问权限和网络限制。默认同源运行，无需填写后台地址。建议先验证公开作品能解析，再启用 Pages。
+
+## GitHub Pages（静态前端，可选）
+
+仓库 Settings → Pages，将 Source 设为 GitHub Actions；手动运行 “Deploy batch PWA to GitHub Pages”。该流程仅发布 `public/batch`，不会部署 Worker。页面服务设置填入自己部署的 Worker 的 HTTPS 域名（不要填路径、密钥或密码）。Worker 仅对原仓库所有者的 `https://heracles1983.github.io` Pages 来源启用跨源读取。GitHub Pages 是否能在中国大陆顺畅访问取决于网络；Worker 是否可达仍需独立测试。
+
+## 测试
+
+Node.js >=22.13.0 和 Linux bash/GNU timeout/flock。
 
 ```bash
+node --test tests/batch-v2.test.mjs
 npm test
 ```
 
-## 部署说明
-
-该项目包含 `/api/resolve` 与 `/api/download` 两个服务端路由，需要部署到支持 Cloudflare Workers/Vinext 的全栈运行环境。GitHub Pages 只能托管静态文件，无法单独运行本项目的解析和下载后端。
-
-部署环境还必须允许服务端访问 Instagram 的公开页面与媒体 CDN。某些托管服务的网络策略、地区限制或反自动化措施可能导致解析失败。
+第一个命令测试批量解析客户端、去重、故障重试、模拟 API 的实际字节读取、MP4 校验、ZIP/CRC。它不是对真实 Instagram 的在线解析测试。实际在线测试需提供获准下载、公开可嵌入的具体作品 URL，以及可访问的 Worker 服务。
 
 ## 项目结构
 
-```text
-app/
-  api/resolve/       解析公开 Instagram 链接
-  api/download/      校验并代理视频下载
-  page.tsx           前端界面
-lib/instagram.ts     URL 校验与媒体解析逻辑
-worker/              Cloudflare Worker 入口
-```
+- `app/page.tsx` 原单链接工具，增加 V2.0 入口
+- `public/batch/` 静态 PWA，可在 Worker 或 Pages 托管
+- `app/api/resolve/` 与 `app/api/download/` 解析与下载
+- `lib/instagram.ts` 公开嵌入页解析、域名校验
+- `worker/index.ts` Worker 入口及限定来源 CORS
 
-## 开源许可
-
-[MIT License](LICENSE) © 2026 Heracles1983
+[MIT License](LICENSE) © 2026 Heracles1983。Instagram 是 Meta Platforms, Inc. 的商标，本项目与之无隶属关系。遵守平台条款与适用法律。
