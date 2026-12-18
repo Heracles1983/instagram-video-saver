@@ -2,7 +2,7 @@
 import handler from "vinext/server/app-router-entry";
 
 interface Env {
-  ASSETS: Fetcher;
+  ASSETS: { fetch(input: Request | string | URL, init?: RequestInit): Promise<Response> };
 }
 
 interface ExecutionContext {

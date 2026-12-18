@@ -219,7 +219,7 @@ function findContainer(root: unknown, shortcode: string) {
 
 function contextJson(html: string) {
   try {
-    const raw = html.match(/"init",\[\],\[(.*?)\]\],/s)?.[1];
+    const raw = html.match(/"init",\[\],\[([\s\S]*?)\]\],/)?.[1];
     if (!raw) return null;
     const initial = JSON.parse(raw) as unknown;
     if (!record(initial)) return null;
@@ -248,7 +248,7 @@ async function embedMedia(shortcode: string) {
     } catch { return null; }
   }
   const context = contextJson(html);
-  const found = context && findContainer(context, shortcode);
+  const found = context ? findContainer(context, shortcode) : null;
   if (found) return found;
   const urlValue = meta(html, "og:video:secure_url") ?? meta(html, "og:video");
   if (allowedMedia(urlValue) && pageUrl && codeFromUrl(assertIgUrl(pageUrl)) === shortcode) {
