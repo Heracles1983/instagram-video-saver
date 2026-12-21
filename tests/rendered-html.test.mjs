@@ -15,11 +15,13 @@ test("renders homepage and ships batch PWA assets", async () => {
   assert.equal(response.status, 200);
   assert.match(response.headers.get("content-type") ?? "", /^text\/html\b/i);
   const html=await response.text();
-  assert.match(html,/HERACLES INS DOWNLOADER V2\.0/);
+  assert.match(html,/HERACLES VIDEO DOWNLOADER V3\.0/);
   assert.match(html,/href="\/batch\/index\.html"/);
   assert.match(html,/id="ig-url"/);
   const batch=await readFile(new URL("../dist/client/batch/index.html",import.meta.url),"utf8");
-  assert.match(batch,/批量解析/);
+  assert.match(batch,/处理链接/);
   assert.match(batch,/打包 ZIP/);
+  assert.match(batch,/导入官方保存的 MP4/);
   await Promise.all(["app.mjs","core.mjs","sw.js","style.css","manifest.webmanifest","icon.png"].map(file=>readFile(new URL("../dist/client/batch/"+file,import.meta.url))));
 });
+

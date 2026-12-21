@@ -160,7 +160,7 @@ export default function Home() {
             </div>
             <div>
               <p className="text-xs font-semibold tracking-[.18em] text-white/40">HERACLES LAB</p>
-              <p className="text-base font-semibold text-white">HERACLES INS DOWNLOADER V2.0</p>
+              <p className="text-base font-semibold text-white">HERACLES VIDEO DOWNLOADER V3.0</p>
             </div>
           </div>
           <span className="flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3 py-2 text-xs text-white/50">
@@ -183,7 +183,7 @@ export default function Home() {
               </p>
             </div>
 
-            <a href="/batch/index.html" className="mb-6 flex min-h-14 items-center justify-center rounded-2xl border border-fuchsia-400/40 bg-fuchsia-500/15 px-4 py-3 text-base font-semibold text-fuchsia-100 hover:bg-fuchsia-500/25">进入 V2.0 批量下载 · ZIP 打包</a>
+            <a href="/batch/index.html" className="mb-6 flex min-h-14 items-center justify-center rounded-2xl border border-fuchsia-400/40 bg-fuchsia-500/15 px-4 py-3 text-base font-semibold text-fuchsia-100 hover:bg-fuchsia-500/25">进入 V3.0 双平台视频工具 · ZIP 打包</a>
             <form onSubmit={submit} className="space-y-5">
               <div>
                 <label htmlFor="ig-url" className="mb-2 block text-sm font-medium text-white/75">Instagram 链接</label>
@@ -323,3 +323,4 @@ export default function Home() {
     </main>
   );
 }
+

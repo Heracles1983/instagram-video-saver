@@ -3,6 +3,8 @@ name: Verify build
 on:
   push:
     branches: [main]
+  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 jobs:
@@ -25,4 +27,5 @@ jobs:
         run: chmod +x scripts/*.sh
 
       - name: Build Cloudflare Worker
-        run: npm run build
+        run: npm test
+
