@@ -37,7 +37,7 @@ export async function validateLocalVideo(file) {
   if(!/\.mp4$/i.test(file.name||"")) throw new RequestError("请选择 MP4 文件",422);
   const hash=await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
   const key=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
-  return {key:"local:"+key,name:"local_"+key.slice(0,16)+".mp4",blob:new Blob([file],{type:"video/mp4"}),kind:"local",author:null};
+  return {key:"local:"+key,name:"local_"+key.slice(0,16)+".mp4",originalName:file.name,blob:new Blob([file],{type:"video/mp4"}),kind:"local",author:null};
 }
 export function mediaKey(code,index){return code + ":" + index}
 export function safeName(code,index,author) {

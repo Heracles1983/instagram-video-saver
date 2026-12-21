@@ -24,7 +24,7 @@ function render(){
     const row=el("div",undefined,"video"),check=el("input");check.type="checkbox";check.checked=selected.has(v.key);check.disabled=busy;check.setAttribute("aria-label","选择 "+v.name);
     check.onchange=()=>{check.checked?selected.add(v.key):selected.delete(v.key);$("chosen").textContent=selected.size;$("zip").disabled=busy||!selected.size;};row.append(check);
     const poster=safeMediaURL(v.thumbnailUrl);if(poster){const img=el("img");img.src=poster;img.loading="lazy";img.alt="";row.append(img);}
-    const info=el("div");info.append(el("strong",v.author?"@"+v.author:v.name),el("small",(v.kind==="local"?"本地 MP4":v.kind==="reel"?"Reel":"Instagram 视频")+" · "+(v.width&&v.height?v.width+"×"+v.height:"MP4")+" · "+v.name));
+    const info=el("div");info.append(el("strong",v.author?"@"+v.author:(v.originalName||v.name)),el("small",(v.kind==="local"?"本地 MP4":v.kind==="reel"?"Reel":"Instagram 视频")+" · "+(v.width&&v.height?v.width+"×"+v.height:"MP4")+" · "+v.name));
     const actions=el("div",undefined,"actions");const source=safeMediaURL(v.videoUrl);
     if(source)actions.append(button("预览",()=>{const old=info.querySelector("video");if(old){old.remove();return;}const player=el("video");player.src=source;player.controls=true;player.playsInline=true;player.preload="none";info.append(player);}));
     actions.append(button("保存 MP4",()=>downloadOne(v)));info.append(actions);row.append(info);$("results").append(row);
@@ -34,12 +34,13 @@ $("paste").onclick=async()=>{try{$("input").value+=($("input").value?"\n":"")+aw
 $("saveBackend").onclick=()=>{try{const str=$("backend").value.trim();if(!str){base="";localStorage.removeItem("heracles-ins-backend");}else{const u=new URL(str);if(u.protocol!=="https:"||u.username||u.password||u.port||u.pathname!=="/"||u.search||u.hash)throw Error();base=u.origin;localStorage.setItem("heracles-ins-backend",base);}$("backend").value=base;notice("服务设置已应用。");}catch{notice("请输入 HTTPS 后端域名，不包含路径、账号或密码。");}};
 $("kind").onchange=render;$("author").oninput=render;
 $("selectAll").onclick=()=>{if(busy)return;filtered().forEach(v=>selected.add(v.key));render();};$("unselect").onclick=()=>{if(busy)return;selected.clear();render();};
-$("resolve").onclick=async()=>{if(busy||!requireConsent())return;const parsed=parseLinks($("input").value);if(!parsed.items.length){notice("未找到支持的 Instagram 或抖音视频链接。");return;}if(parsed.items.some(x=>x.platform==="instagram")&&pages&&!base){notice("Instagram 链接需要先填写原 Worker 地址；本地文件仍可单独导入。");return;}queue=parsed.items;for(const [k,v] of media){if(!v.blob){media.delete(k);selected.delete(k);}}clearPrepared();notice("合并重复 "+parsed.duplicate+" 条；无效 "+parsed.invalid+" 条；超出上限 "+parsed.overflow+" 条。");await run(queue);};
+$("resolve").onclick=async()=>{if(busy||!requireConsent())return;const parsed=parseLinks($("input").value);if(!parsed.items.length){notice("未找到支持的 Instagram 或抖音视频链接。");return;}queue=parsed.items;for(const [k,v] of media){if(!v.blob){media.delete(k);selected.delete(k);}}clearPrepared();notice("合并重复 "+parsed.duplicate+" 条；无效 "+parsed.invalid+" 条；超出上限 "+parsed.overflow+" 条。");await run(queue);};
 $("retry").onclick=()=>{if(!busy&&requireConsent())run(queue.filter(q=>q.status==="failed"&&!q.blocked));};
 async function run(items){
  setBusy(true);let stop=false;
  for(const item of items){
    if(item.platform==="douyin"){item.status="manual";item.error="网页未核验下载权限：请打开抖音，用官方分享 → 保存本地，再导入 MP4。禁止下载时请停止。";render();continue;}
+   if(pages&&!base){item.status="failed";item.error="Instagram 需先配置原 Worker；配置后重试。";item.blocked=false;render();continue;}
    if(stop){item.status="failed";item.error="已停止：服务限制，请稍后再试";item.blocked=true;continue;}
    item.status="working";item.error="";render();
    try{
