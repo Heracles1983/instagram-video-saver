@@ -1,22 +1,43 @@
 export const MAX_LINKS = 30;
 export const MAX_ZIP = 100 * 1024 * 1024;
 const hosts = new Set(["instagram.com","www.instagram.com","m.instagram.com","instagr.am","www.instagr.am"]);
+const douyinHosts = new Set(["douyin.com","www.douyin.com","v.douyin.com","m.douyin.com"]);
 export function parseLinks(text) {
-  const matches = text.match(/(?:https?:\/\/)?(?:www\.|m\.)?(?:instagram\.com|instagr\.am)\/[^\s<>"'，。；]+/gi) || [];
+  const matches = text.match(/https?:\/\/[^\s<>"'，。；]+|(?<![\w.@/])(?:www\.|m\.|v\.)?(?:instagram\.com|instagr\.am|douyin\.com)\/[^\s<>"'，。；]+/gi) || [];
   const items = new Map();
   let duplicate = 0, invalid = 0;
   for (const raw of matches) {
     try {
-      const url = new URL(/^https?:/i.test(raw) ? raw : "https://" + raw);
+      const clean=raw.replace(/[)\],.!;]+$/, "");
+      const url = new URL(/^https?:/i.test(clean) ? clean : "https://" + clean);
       const parts = url.pathname.split("/").filter(Boolean);
-      if (url.protocol !== "https:" || !hosts.has(url.hostname) || url.username || url.password || url.port || !/^(p|reel|reels|tv|share)$/.test(parts[0]) || !/^[\w-]{3,32}$/.test(parts[1] || "")) { invalid++; continue; }
+      if (url.protocol !== "https:" || url.username || url.password || url.port) { invalid++; continue; }
+      if (douyinHosts.has(url.hostname)) {
+        const short = url.hostname === "v.douyin.com" && parts.length===1 && /^[A-Za-z0-9_-]{3,64}$/.test(parts[0]);
+        const full = /^(video|share)$/.test(parts[0]||"") && ((parts[0]==="video" && parts.length===2 && /^\d{8,24}$/.test(parts[1])) || (parts[0]==="share" && parts.length===3 && parts[1]==="video" && /^\d{8,24}$/.test(parts[2])));
+        if (!short && !full) {invalid++;continue;}
+        const id=parts.at(-1), key="douyin:"+(short?"share:":"video:")+id;
+        if(items.has(key)){duplicate++;continue;}
+        items.set(key,{key,url:short?"https://v.douyin.com/"+id+"/":"https://www.douyin.com/video/"+id,platform:"douyin",kind:"douyin",status:"pending"});
+        continue;
+      }
+      if (!hosts.has(url.hostname) || !/^(p|reel|reels|tv|share)$/.test(parts[0]) || !/^[\w-]{3,32}$/.test(parts[1] || "")) { invalid++; continue; }
       const share = parts[0] === "share";
       const key = share ? "share:" + parts.slice(1).join("/") : "post:" + parts[1];
       if (items.has(key)) { duplicate++; if (parts[0].startsWith("reel")) items.get(key).kind = "reel"; continue; }
-      items.set(key,{ key, url: "https://www.instagram.com/" + parts.join("/") + "/", kind: parts[0].startsWith("reel") || (share && parts[1] === "reel") ? "reel" : share ? "unknown" : "post", status:"pending" });
+      items.set(key,{ key, url: "https://www.instagram.com/" + parts.join("/") + "/", platform:"instagram", kind: parts[0].startsWith("reel") || (share && parts[1] === "reel") ? "reel" : share ? "unknown" : "post", status:"pending" });
     } catch { invalid++; }
   }
   return {items:[...items.values()].slice(0,MAX_LINKS),duplicate,invalid,overflow:Math.max(0,items.size-MAX_LINKS)};
+}
+export async function validateLocalVideo(file) {
+  if (!file.size || file.size > MAX_ZIP) throw new RequestError("文件为空或超过 100 MiB",413);
+  const header=new Uint8Array(await file.slice(0,12).arrayBuffer());
+  if(header.length<12 || String.fromCharCode(...header.slice(4,8))!=="ftyp") throw new RequestError("不是有效的 MP4 文件",422);
+  if(!/\.mp4$/i.test(file.name||"")) throw new RequestError("请选择 MP4 文件",422);
+  const hash=await crypto.subtle.digest("SHA-256",await file.arrayBuffer());
+  const key=Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("");
+  return {key:"local:"+key,name:"local_"+key.slice(0,16)+".mp4",originalName:file.name,blob:new Blob([file],{type:"video/mp4"}),kind:"local",author:null};
 }
 export function mediaKey(code,index){return code + ":" + index}
 export function safeName(code,index,author) {
@@ -75,3 +96,4 @@ export async function makeZip(files) {
   const end=block(22);end.u32(0,0x06054b50);end.u16(8,files.length);end.u16(10,files.length);end.u32(12,centralSize);end.u32(16,offset);
   return new Blob([...parts,...central,end.a],{type:"application/zip"});
 }
+
